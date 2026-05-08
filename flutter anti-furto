@@ -1,0 +1,455 @@
+import 'dart:async';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/material.dart';
+import 'package:sensors_plus/sensors_plus.dart';
+import 'package:vibration/vibration.dart';
+
+void main() {
+  runApp(const MyApp());
+}
+
+class MyApp extends StatelessWidget {
+  const MyApp({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    return MaterialApp(
+      debugShowCheckedModeBanner: false,
+      theme: ThemeData.dark(),
+      home: const AntiTheftPage(),
+    );
+  }
+}
+
+class AntiTheftPage extends StatefulWidget {
+  const AntiTheftPage({super.key});
+
+  @override
+  State<AntiTheftPage> createState() => _AntiTheftPageState();
+}
+
+class _AntiTheftPageState extends State<AntiTheftPage> {
+
+  double x = 0;
+  double y = 0;
+  double z = 0;
+
+  bool movimentoDetectado = false;
+  bool sistemaAtivado = true;
+
+  bool podeNotificar = true;
+
+  double lastMouseX = 0;
+  double lastMouseY = 0;
+
+  final List<String> historicoEventos = [];
+
+  StreamSubscription? accelerometerSubscription;
+
+  @override
+  void initState() {
+    super.initState();
+
+    if (!kIsWeb) {
+      accelerometerSubscription =
+          accelerometerEventStream().listen((event) {
+
+        detectarMovimento(
+          event.x,
+          event.y,
+          event.z,
+        );
+      });
+    }
+  }
+
+  void detectarMovimento(
+    double valorX,
+    double valorY,
+    double valorZ,
+  ) {
+
+    bool detectou = valorX.abs() > 8;
+
+    setState(() {
+      x = valorX;
+      y = valorY;
+      z = valorZ;
+      movimentoDetectado = detectou;
+    });
+
+    if (detectou &&
+        sistemaAtivado &&
+        podeNotificar) {
+
+      dispararEvento();
+    }
+  }
+
+  Future<void> dispararEvento() async {
+
+    podeNotificar = false;
+
+    registrarEvento();
+
+    vibrar();
+
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          backgroundColor: Colors.red,
+          content: Text(
+            'Movimento Detectado',
+          ),
+          duration: Duration(seconds: 2),
+        ),
+      );
+    }
+
+    Future.delayed(
+      const Duration(seconds: 10),
+      () {
+        podeNotificar = true;
+      },
+    );
+  }
+
+  Future<void> vibrar() async {
+
+    if (kIsWeb) return;
+
+    bool possuiVibracao =
+        await Vibration.hasVibrator() ?? false;
+
+    if (possuiVibracao) {
+      Vibration.vibrate(
+        duration: 1000,
+      );
+    }
+  }
+
+  void registrarEvento() {
+
+    final agora = DateTime.now();
+
+    final horario =
+        '${agora.hour.toString().padLeft(2, '0')}:'
+        '${agora.minute.toString().padLeft(2, '0')}:'
+        '${agora.second.toString().padLeft(2, '0')}';
+
+    setState(() {
+      historicoEventos.insert(
+        0,
+        'Movimento detectado às $horario',
+      );
+    });
+  }
+
+  void updateMouseMovement(
+      PointerEvent event) {
+
+    double dx =
+        event.position.dx - lastMouseX;
+
+    double dy =
+        event.position.dy - lastMouseY;
+
+    detectarMovimento(
+      dx,
+      dy,
+      0,
+    );
+
+    lastMouseX = event.position.dx;
+    lastMouseY = event.position.dy;
+  }
+
+  Widget sensorCard(
+      String eixo,
+      double valor) {
+
+    return Container(
+      width: 280,
+      margin: const EdgeInsets.symmetric(
+        vertical: 8,
+      ),
+      padding: const EdgeInsets.all(20),
+      decoration: BoxDecoration(
+        color: Colors.white10,
+        borderRadius:
+            BorderRadius.circular(20),
+      ),
+      child: Row(
+        mainAxisAlignment:
+            MainAxisAlignment.spaceBetween,
+        children: [
+
+          Text(
+            eixo,
+            style: const TextStyle(
+              fontSize: 22,
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+
+          Text(
+            valor.toStringAsFixed(2),
+            style: const TextStyle(
+              fontSize: 22,
+              color: Colors.cyanAccent,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    accelerometerSubscription?.cancel();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+
+    return MouseRegion(
+      onHover:
+          kIsWeb ? updateMouseMovement : null,
+
+      child: Scaffold(
+        backgroundColor:
+            const Color(0xFF0F172A),
+
+        appBar: AppBar(
+          backgroundColor:
+              Colors.transparent,
+
+          elevation: 0,
+
+          centerTitle: true,
+
+          title: const Text(
+            'Sistema Antifurto',
+            style: TextStyle(
+              fontWeight: FontWeight.bold,
+            ),
+          ),
+
+          actions: [
+
+            Switch(
+              value: sistemaAtivado,
+              onChanged: (value) {
+
+                setState(() {
+                  sistemaAtivado = value;
+                });
+              },
+            ),
+          ],
+        ),
+
+        body: SingleChildScrollView(
+          child: Center(
+            child: Padding(
+              padding:
+                  const EdgeInsets.all(20),
+
+              child: Column(
+                children: [
+
+                  const SizedBox(height: 20),
+
+                  AnimatedContainer(
+                    duration:
+                        const Duration(
+                      milliseconds: 300,
+                    ),
+
+                    width: 150,
+                    height: 150,
+
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+
+                      color:
+                          movimentoDetectado
+                              ? Colors.red
+                              : Colors.blue,
+
+                      boxShadow: [
+
+                        BoxShadow(
+                          color:
+                              movimentoDetectado
+                                  ? Colors.redAccent
+                                  : Colors.blueAccent,
+
+                          blurRadius: 30,
+                          spreadRadius: 5,
+                        ),
+                      ],
+                    ),
+
+                    child: const Icon(
+                      Icons.security,
+                      size: 80,
+                      color: Colors.white,
+                    ),
+                  ),
+
+                  const SizedBox(height: 30),
+
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(
+                      horizontal: 25,
+                      vertical: 15,
+                    ),
+
+                    decoration: BoxDecoration(
+                      color:
+                          movimentoDetectado
+                              ? Colors.red
+                              : Colors.green,
+
+                      borderRadius:
+                          BorderRadius.circular(
+                        20,
+                      ),
+                    ),
+
+                    child: Text(
+                      movimentoDetectado
+                          ? 'MOVIMENTO DETECTADO'
+                          : 'DISPOSITIVO SEGURO',
+
+                      style: const TextStyle(
+                        fontSize: 20,
+                        fontWeight:
+                            FontWeight.bold,
+                      ),
+                    ),
+                  ),
+
+                  const SizedBox(height: 30),
+
+                  sensorCard('Eixo X', x),
+                  sensorCard('Eixo Y', y),
+                  sensorCard('Eixo Z', z),
+
+                  const SizedBox(height: 30),
+
+                  Container(
+                    width: 320,
+                    height: 250,
+
+                    padding:
+                        const EdgeInsets.all(16),
+
+                    decoration: BoxDecoration(
+                      color: Colors.white10,
+
+                      borderRadius:
+                          BorderRadius.circular(
+                        20,
+                      ),
+                    ),
+
+                    child: Column(
+                      crossAxisAlignment:
+                          CrossAxisAlignment.start,
+
+                      children: [
+
+                        const Text(
+                          'Histórico de Eventos',
+
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight:
+                                FontWeight.bold,
+                          ),
+                        ),
+
+                        const SizedBox(height: 15),
+
+                        Expanded(
+                          child:
+                              historicoEventos
+                                      .isEmpty
+                                  ? const Center(
+                                      child: Text(
+                                        'Nenhum evento registrado',
+                                      ),
+                                    )
+                                  : ListView.builder(
+                                      itemCount:
+                                          historicoEventos
+                                              .length,
+
+                                      itemBuilder:
+                                          (
+                                        context,
+                                        index,
+                                      ) {
+
+                                        return Container(
+                                          margin:
+                                              const EdgeInsets.only(
+                                            bottom:
+                                                10,
+                                          ),
+
+                                          padding:
+                                              const EdgeInsets.all(
+                                            12,
+                                          ),
+
+                                          decoration:
+                                              BoxDecoration(
+                                            color:
+                                                Colors.red.withOpacity(
+                                              0.2,
+                                            ),
+
+                                            borderRadius:
+                                                BorderRadius.circular(
+                                              12,
+                                            ),
+                                          ),
+
+                                          child: Text(
+                                            historicoEventos[
+                                                index],
+                                          ),
+                                        );
+                                      },
+                                    ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  const SizedBox(height: 30),
+
+                  Text(
+                    kIsWeb
+                        ? 'Mova o mouse rapidamente'
+                        : 'Movimente o aparelho',
+
+                    style: const TextStyle(
+                      color: Colors.white70,
+                      fontSize: 16,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
